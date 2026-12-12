@@ -1,0 +1,11 @@
+name = "ironwise-coach"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# The address your app is served from (no trailing slash). Change this to yours.
+ALLOWED_ORIGINS = "https://dougbenville-thing.github.io"
+
+[observability]
+enabled = true
