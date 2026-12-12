@@ -35,34 +35,31 @@ The files are already in the repository **dougbenville-thing/gravl-app**.
 2. **API keys → Create key**. Copy it somewhere safe for the next step. Don't put it in the app or on GitHub.
 3. Recommended: set a monthly **spend limit** under **Limits**.
 
-The coach uses Claude Opus 5.5 ($4 per million input tokens, $20 per million output tokens). A typical coach message costs roughly a few cents.
+The coach uses two models, set in `worker/wrangler.toml`: Claude Opus 5.5 for judgment calls (pain, injury, programming, diet planning) and Claude Haiku 5.5 for routine messages (logging sets and food, quick swaps). Roughly 1–2 cents per Opus message and under 0.1 cent per Haiku message.
 
-## 3. Deploy the coach server on Cloudflare (about 10 minutes, on a computer)
+## 3. Deploy the coach server on Cloudflare (from your phone, no computer needed)
 
-1. Make a free account at dash.cloudflare.com.
-2. Open a terminal in the `worker` folder and run:
+The repository has a GitHub Action (`.github/workflows/deploy-coach.yml`) that deploys the coach server for you. You only create the keys and store them in GitHub.
 
-   ```bash
-   npm install
-   npx wrangler login
-   ```
+1. **Cloudflare account.** Sign up free at dash.cloudflare.com. Open **Workers & Pages** once, so Cloudflare sets up your `workers.dev` address. Copy your **Account ID**, shown on that page.
+2. **Cloudflare token.** Profile icon → **My Profile → API Tokens → Create Token → Edit Cloudflare Workers → Use template**. Under Account Resources, pick your account; under Zone Resources, **All zones**. **Continue to summary → Create Token**, then copy it. It's shown only once.
+3. **Access code.** Make up a long password, for example 30 or more random letters and numbers. You'll type it into the app too.
+4. **Store the four secrets in GitHub.** In the repository: **Settings → Secrets and variables → Actions → New repository secret**, once for each:
 
-3. `worker/wrangler.toml` is already set to allow your app's address: `ALLOWED_ORIGINS = "https://dougbenville-thing.github.io"`. Change it only if the app moves.
+   | Name | Value |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | the token from step 2 |
+   | `CLOUDFLARE_ACCOUNT_ID` | the Account ID from step 1 |
+   | `ANTHROPIC_API_KEY` | the key from section 2 |
+   | `APP_TOKEN` | the access code from step 3 |
 
-4. Store your two secrets. Each command asks you to paste the value:
+   Type them into GitHub yourself. Don't paste them into a chat with any AI or bot.
+5. **Deploy.** **Actions → Deploy coach server → Run workflow**. It also runs on its own whenever `worker/` changes. When it turns green, open the run and find the address in the log, like `https://ironwise-coach.YOUR-NAME.workers.dev`.
+6. In the app: **You → Coach server**. Enter that address and your access code, then tap **Test connection**.
 
-   ```bash
-   npx wrangler secret put ANTHROPIC_API_KEY   # paste the key from step 2
-   npx wrangler secret put APP_TOKEN           # make up a long access code, e.g. 30+ random letters and numbers
-   ```
+**Choosing models.** Edit `worker/wrangler.toml` (`COACH_MODEL`, `LIGHT_MODEL`, `ROUTING`) and push; the server redeploys itself. To compare models while testing, use **You → Coach server → Model** in the app: **Best** forces the main model, **Light** the cheap one, and **Auto** follows the server's routing. Each reply shows which model answered and what it cost, and the server logs the same (Cloudflare dashboard → Workers → ironwise-coach → Logs).
 
-5. Deploy:
-
-   ```bash
-   npx wrangler deploy
-   ```
-
-   It prints your server address, like `https://ironwise-coach.YOUR-NAME.workers.dev`.
+**From a computer instead:** in `worker/`, run `npm install`, `npx wrangler login`, `npx wrangler secret put ANTHROPIC_API_KEY`, `npx wrangler secret put APP_TOKEN`, then `npx wrangler deploy`.
 
 Only requests from your app's address that carry your access code are answered, so nobody else can spend your credits.
 
@@ -86,9 +83,9 @@ That's it. Steps 5 and 6 are optional.
 ## 6. Updating the app later
 
 - Change files in `docs/` and push them to the repository. In `docs/sw.js`, bump `VERSION` (for example from `ironwise-v3` to `ironwise-v4`) so phones pick up the new version. The change appears the next time the app opens online.
-- For coach server changes, run `npx wrangler deploy` again in `worker/`.
+- Coach server changes deploy automatically when `worker/` changes on main.
 
-**Updating from the first version:** the coach server changed too (new tools for food, sets and body weight, and live replies). Run `npx wrangler deploy` in `worker/` once, or the coach can't log food or sets.
+**Coach server updates** deploy on their own through the GitHub Action whenever `worker/` changes.
 
 ## Troubleshooting
 
@@ -101,6 +98,7 @@ That's it. Steps 5 and 6 are optional.
 | Coach answers stop making sense after a very long chat | Tap **New chat**. The app also starts a fresh chat automatically once a conversation gets very long. |
 
 | The mic button does nothing | Use Chrome, and allow the microphone: tap the lock icon by the address, or Android Settings → Apps → Chrome → Permissions. |
-| The coach says it can't log food or sets | Redeploy the coach server: `npx wrangler deploy` in `worker/`. |
+| The coach says it can't log food or sets | Redeploy the coach server: **Actions → Deploy coach server → Run workflow**. |
+| The deploy action fails | Open the failed run and read the red step. Usually a secret is missing or misnamed, the Cloudflare token lacks Workers permission, or the `workers.dev` address isn't set up yet (open Workers & Pages once). |
 
 Server logs: Cloudflare dashboard → Workers → ironwise-coach → Logs.
