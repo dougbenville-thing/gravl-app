@@ -188,6 +188,7 @@ textarea{padding:12px 14px;resize:none}
 .msg.me{align-self:flex-end;background:var(--acc);color:#fff;border-bottom-right-radius:6px}
 .msg.ai{align-self:flex-start;border-bottom-left-radius:6px}
 .msg p+p,.msg ul+p,.msg p+ul{margin-top:8px}.msg ul{margin:0;padding-left:20px}
+.msg .meta{font-size:12px;color:var(--mut);margin-top:6px;opacity:.8}
 .msg .act{font-size:13px;color:var(--mut);margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 .typing{display:inline-flex;gap:4px}.typing i{width:7px;height:7px;border-radius:50%;background:var(--mut);animation:blink 1s infinite}.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{50%{opacity:.25}}
@@ -432,6 +433,11 @@ textarea{padding:12px 14px;resize:none}
         <div class="fl"><label for="c-code">Access code</label><input id="c-code" type="password" autocomplete="off"></div>
         <button type="button" class="ghost sm" id="c-test">Test connection</button>
         <p class="hint" id="c-msg">Kept only on this phone.</p>
+        <p class="lbl" style="margin-top:14px">Model (for testing)</p>
+        <div class="chips" id="c-model" role="group" aria-label="Coach model"><button type="button" data-m="auto">Auto</button><button type="button" data-m="main">Best</button><button type="button" data-m="light">Light</button></div>
+        <p class="hint">Auto follows the server: routine messages go to the light model, and pain, injury and planning questions go to the best one.</p>
+        <label class="tg"><span>Show model and cost under replies</span><input type="checkbox" id="c-meta"></label>
+        <p class="hint" id="c-spend"></p>
       </div>
       <div class="card"><h3>Backup</h3>
         <p class="hint" style="margin:0 0 12px">Everything is stored on this phone. Save a backup now and then.</p>
@@ -1044,7 +1050,7 @@ $('#pg-hist').addEventListener('click',e=>{const id=e.target.dataset&&e.target.d
 
 /* ---------- settings ---------- */
 const OPT={sex:[['m','Male'],['f','Female']],act:Object.entries(ACT).map(([k,v])=>[k,v[1]]),diet:Object.entries(DIET).map(([k,v])=>[k,v[1]]),goal:[['str','Get stronger'],['hyp','Build muscle'],['end','Endurance']],exp:[['beg','Beginner'],['int','Intermediate'],['adv','Advanced']],days:[[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6']],mins:[[30,'30 min'],[45,'45 min'],[60,'60 min'],[75,'75 min'],[90,'90 min']],unit:[['kg','Kilograms'],['lb','Pounds']]};
-function renderMe(){const p=P();
+function renderMe(){const p=P();renderCoachOpts();
   for(const k in OPT)$('#o-'+k).innerHTML=OPT[k].map(([v,l])=>`<label><input type="radio" name="${k}" id="${k}-${v}" value="${v}" ${String(p[k])===String(v)?'checked':''}><span>${l}</span></label>`).join('');
   $('#o-eq').innerHTML=Object.keys(EQ).map(k=>`<label><input type="checkbox" name="eq" id="eq-${k}" value="${k}" ${p.eq.includes(k)||k==='bodyweight'?'checked':''} ${k==='bodyweight'?'disabled':''}><span>${EQ[k]}</span></label>`).join('');
   $('#n-age').value=p.age;$('#n-height').value=p.height;$('#n-bw').value=Math.round(dw(p.bw)*10)/10;$('#n-bwu').textContent=p.unit;$('#n-kcal').value=p.kcalT||'';$('#n-prot').value=p.protT||'';
@@ -1070,10 +1076,16 @@ const CK='ironwise.coach';
 function coachCfg(){try{return JSON.parse(localStorage.getItem(CK))||{}}catch(e){return{}}}
 function setCoachCfg(c){try{localStorage.setItem(CK,JSON.stringify(c))}catch(e){}}
 for(const id of ['#c-url','#c-code'])$(id).closest('.fl').dataset.own='1';
-for(const id of ['#c-url','#c-code'])$(id).addEventListener('change',()=>setCoachCfg({url:$('#c-url').value.trim(),code:$('#c-code').value.trim()}));
-$('#c-test').onclick=async()=>{const c={url:$('#c-url').value.trim(),code:$('#c-code').value.trim()};setCoachCfg(c);const m=$('#c-msg');
+for(const id of ['#c-url','#c-code'])$(id).addEventListener('change',()=>setCoachCfg({...coachCfg(),url:$('#c-url').value.trim(),code:$('#c-code').value.trim()}));
+const mName=m=>String(m||'').replace(/^claude-/,'').replace(/-(\d+)-(\d+)$/,' $1.$2').replace(/-(\d+)$/,' $1').replace(/^\w/,c=>c.toUpperCase());
+const cents=c=>c==null?'':c<0.1?(c*100).toFixed(c<0.001?3:2)+'¢':'$'+c.toFixed(2);
+function renderCoachOpts(){const c=coachCfg();for(const b of $$('#c-model button'))b.setAttribute('aria-pressed',(c.model||'auto')===b.dataset.m);$('#c-meta').checked=c.meta!==false;
+  const sp=S.spend||{},d30=Object.keys(sp).filter(k=>k>=shift(today(),-29)).reduce((a,k)=>a+sp[k],0);$('#c-spend').textContent=Object.keys(sp).length?`Coach cost from this phone: ${cents(sp[today()]||0)} today, ${cents(d30)} in the last 30 days (estimate).`:''}
+$('#c-model').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;setCoachCfg({...coachCfg(),model:b.dataset.m});renderCoachOpts()});
+$('#c-meta').addEventListener('change',e=>{setCoachCfg({...coachCfg(),meta:e.target.checked});renderCoachOpts()});
+$('#c-test').onclick=async()=>{const c={...coachCfg(),url:$('#c-url').value.trim(),code:$('#c-code').value.trim()};setCoachCfg(c);const m=$('#c-msg');
   if(!/^(https:\/\/|http:\/\/localhost(:\d+)?(\/|$))/.test(c.url)){m.textContent='The address must start with https://';return}m.textContent='Testing…';
-  try{const r=await fetch(c.url.replace(/\/+$/,'')+'/health',{headers:{authorization:'Bearer '+c.code}});const d=await r.json().catch(()=>({}));m.textContent=r.ok?'Connected. Your coach is ready.':(d.error||'Server answered with error '+r.status)}
+  try{const r=await fetch(c.url.replace(/\/+$/,'')+'/health',{headers:{authorization:'Bearer '+c.code}});const d=await r.json().catch(()=>({}));m.textContent=r.ok?'Connected. Your coach is ready.'+(d.main?` Best: ${mName(d.main)}. Light: ${mName(d.light)}. Routing ${d.routing?'on':'off'}.`:''):(d.error||'Server answered with error '+r.status)}
   catch(e){m.textContent='Couldn’t reach that address. Check it, and that the server allows this app’s address.'}};
 /* backup */
 $('#b-imp').closest('.card').dataset.own='1';
@@ -1100,8 +1112,8 @@ const QPW=['I’m sore today, go easier','Swap anything hard on my lower back','
 const textOf=c=>Array.isArray(c)?c.filter(b=>b&&b.type==='text').map(b=>b.text):[String(c||'')];
 function convoView(){const out=[];S.convo.forEach((m,i)=>{const t=textOf(m.content);
   if(m.role==='user'){if(t.length)out.push({role:'user',content:t[t.length-1]})}
-  else{const x=t.join('\n\n');if(x.trim()||S.notes[i])out.push({role:'assistant',content:x,acts:S.notes[i]})}});return out}
-const bubble=m=>`<div class="msg ${m.role==='user'?'me':'ai'}">${m.role==='user'?'<p>'+esc(m.content)+'</p>':md(m.content)}${m.acts?`<div class="act">${esc(m.acts)}</div>`:''}</div>`;
+  else{const x=t.join('\n\n'),mt=S.meta[i];if(x.trim()||S.notes[i])out.push({role:'assistant',content:x,acts:S.notes[i],meta:mt&&coachCfg().meta!==false?mName(mt.m)+(mt.c!=null?' · '+cents(mt.c):''):''})}});return out}
+const bubble=m=>`<div class="msg ${m.role==='user'?'me':'ai'}">${m.role==='user'?'<p>'+esc(m.content)+'</p>':md(m.content)}${m.acts?`<div class="act">${esc(m.acts)}</div>`:''}${m.meta?`<div class="meta">${esc(m.meta)}</div>`:''}</div>`;
 function renderChat(){const set=coachCfg().url;
   const intro={role:'assistant',content:set?`Hey! I can see today’s **${T[S.cur.focus][0]}** plan${P().food?', what you’ve eaten':''} and how recovered you are. Talk to me like you would a coach: how you feel, what hurts, what you ate, or just tell me your sets.`:'Hey! I’m your coach. To start talking, add your coach server under **You → Coach server**.'};
   $('#chat').innerHTML=[intro,...convoView()].map(bubble).join('');
@@ -1113,7 +1125,7 @@ function closeCoach(){$('#coach').hidden=true;try{speechSynthesis.cancel()}catch
 $('#fab').onclick=openCoach;$('#c-close').onclick=closeCoach;
 $('#coach').addEventListener('click',e=>{if(e.target===$('#coach'))closeCoach()});
 $('#c-speak').onclick=()=>{P().speak=!P().speak;saveProf();renderChat();if(!P().speak)try{speechSynthesis.cancel()}catch(e){}};
-$('#c-new').onclick=()=>{if(busy)return;const old={c:S.convo,n:S.notes};S.convo=[];S.notes={};saveAll();renderChat();toast('New chat started',()=>{S.convo=old.c;S.notes=old.n;saveAll();renderChat()})};
+$('#c-new').onclick=()=>{if(busy)return;const old={c:S.convo,n:S.notes};S.convo=[];S.notes={};S.meta={};saveAll();renderChat();toast('New chat started',()=>{S.convo=old.c;S.notes=old.n;saveAll();renderChat()})};
 $('#qp').addEventListener('click',e=>{const q=e.target.dataset&&e.target.dataset.q;if(q)ask(q,{sheet:true})});
 $('#cform').addEventListener('submit',e=>{e.preventDefault();if(busy){busy.abort();return}const v=$('#cin').value;$('#cin').value='';ask(v,{sheet:true})});
 $('#cin').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(140,e.target.scrollHeight)+'px'});
@@ -1165,7 +1177,7 @@ function runTool(b){const f=TOOLS[b.name];let r;try{r=f&&b.input&&typeof b.input
   return r.ok?{type:'tool_result',tool_use_id:b.id,content:r.ok}:{type:'tool_result',tool_use_id:b.id,content:r.err,is_error:true}}
 function closeOpenTools(){const l=S.convo[S.convo.length-1];if(l&&l.role==='assistant'&&Array.isArray(l.content)){const open=l.content.filter(b=>b.type==='tool_use');if(open.length)S.convo.push({role:'user',content:open.map(b=>({type:'tool_result',tool_use_id:b.id,content:'Cancelled',is_error:true}))})}}
 async function callCoach(cfg,onText){
-  const r=await fetch(cfg.url.replace(/\/+$/,'')+'/coach',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+cfg.code},body:JSON.stringify({messages:S.convo}),signal:busy.signal});
+  const r=await fetch(cfg.url.replace(/\/+$/,'')+'/coach',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+cfg.code},body:JSON.stringify({messages:S.convo,model:cfg.model||'auto'}),signal:busy.signal});
   if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||'Coach server error '+r.status)}
   if((r.headers.get('content-type')||'').includes('application/json')){const d=await r.json();if(!Array.isArray(d.content))throw new Error(d.error||'Bad reply');onText(textOf(d.content).join('\n\n'));return d}
   const rd=r.body.getReader(),dec=new TextDecoder();let buf='',txt='',fin=null;
@@ -1177,7 +1189,7 @@ async function ask(text,o={}){
   text=(text||'').trim();if(!text||busy)return;
   const cfg=coachCfg();if(!cfg.url||!cfg.code){toast('Set up your coach server under You first');if(o.food){$('#f-reply').innerHTML='The coach isn’t set up yet, so food can’t be worked out automatically. Use <b>Add manually</b>, or set up the coach under You.'}return}
   try{speechSynthesis&&speechSynthesis.cancel()}catch(e){}
-  if(S.convo.length>90||JSON.stringify(S.convo).length>1.4e6){S.convo=[];S.notes={}} /* fresh chat instead of trimming old turns */
+  if(S.convo.length>90||JSON.stringify(S.convo).length>1.4e6){S.convo=[];S.notes={};S.meta={}} /* fresh chat instead of trimming old turns */
   S.convo.push({role:'user',content:[{type:'text',text:'<app_data>\n'+ctx()+'\n</app_data>'},{type:'text',text}]});saveAll();
   busy=new AbortController();changes=[];const before={cur:JSON.parse(JSON.stringify(S.cur)),food:JSON.parse(JSON.stringify(S.food)),w:S.weights.slice()};
   let live=null;
@@ -1187,7 +1199,8 @@ async function ask(text,o={}){
   let err='',finalText='';
   try{for(let step=0;step<8;step++){
       const d=await callCoach(cfg,show);
-      S.convo.push({role:'assistant',content:d.content});saveAll();
+      S.convo.push({role:'assistant',content:d.content});
+      if(d.model){S.meta[S.convo.length-1]={m:d.model,c:d.cost};if(typeof d.cost==='number')S.spend[today()]=(S.spend[today()]||0)+d.cost}saveAll();
       const t=textOf(d.content).join('\n\n');if(t.trim())finalText=t;show(t);
       if(d.stop_reason==='tool_use'){S.convo.push({role:'user',content:d.content.filter(b=>b.type==='tool_use').map(runTool)});saveAll();live=null;continue}
       if(d.stop_reason==='refusal')err='The coach couldn’t answer that. Try asking another way.';
@@ -1218,7 +1231,7 @@ window.addEventListener('popstate',()=>{if(goOpen&&location.hash!=='#workout')cl
 
 function start(){
   try{const l=JSON.parse(localStorage.getItem(LS));if(l&&l.profile)S={...S,...l}}catch(e){}
-  S.profile={...DEF,...PDEF,...S.profile};for(const k of ['workouts','weights'])S[k]=S[k]||[];for(const k of ['food','water','notes'])S[k]=S[k]||{};S.convo=S.convo||[];delete S.chat;
+  S.profile={...DEF,...PDEF,...S.profile};for(const k of ['workouts','weights'])S[k]=S[k]||[];for(const k of ['food','water','notes','meta','spend'])S[k]=S[k]||{};S.convo=S.convo||[];delete S.chat;
   ensurePlan();applyFood();route();
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
   if(S.cur.start&&anyDone()&&location.hash==='#workout')openGo()}
