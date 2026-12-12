@@ -1,0 +1,76 @@
+# Deploys the coach server (worker/) to Cloudflare whenever it changes on main,
+# or when you press "Run workflow" on the Actions tab.
+# Needs four repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN  - Cloudflare token made from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID - shown on the Cloudflare dashboard (Workers & Pages, right-hand side)
+#   ANTHROPIC_API_KEY     - from console.anthropic.com
+#   APP_TOKEN             - any long password you make up; type the same one into the app
+name: Deploy coach server
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**", ".github/workflows/deploy-coach.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: worker
+      - run: npx tsc --noEmit -p .
+        working-directory: worker
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          secrets: |
+            ANTHROPIC_API_KEY
+            APP_TOKEN
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          APP_TOKEN: ${{ secrets.APP_TOKEN }}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
