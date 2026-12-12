@@ -8,9 +8,56 @@ export interface Env {
   ANTHROPIC_API_KEY: string; // secret: wrangler secret put ANTHROPIC_API_KEY
   APP_TOKEN: string; // secret: the access code you type into the app's Settings
   ALLOWED_ORIGINS: string; // comma-separated, e.g. https://yourname.github.io
+  COACH_MODEL?: string; // main model (wrangler.toml [vars]); default claude-opus-5-5
+  LIGHT_MODEL?: string; // cheaper model for routine messages; default claude-haiku-5-5
+  ROUTING?: string; // "on": routine messages go to LIGHT_MODEL, the rest to COACH_MODEL. "off": always COACH_MODEL
 }
 
-const MODEL = "claude-opus-5-5";
+// Standard prices in US dollars per million tokens, for the cost estimate in the logs and the app.
+// Cache writes use the 5-minute rate (1.25x input). Update these if Anthropic's prices change.
+const PRICES: Record<string, { in: number; out: number; read: number; write: number }> = {
+  "claude-opus-5-5": { in: 4, out: 20, read: 0.2, write: 5 },
+  "claude-sonnet-5-5": { in: 2, out: 10, read: 0.1, write: 2.5 },
+  "claude-haiku-5-5": { in: 0.1, out: 0.5, read: 0.01, write: 0.125 },
+};
+// Models that take the server-side refusal fallback. Claude Haiku 5.5 has none.
+const HAS_FALLBACK = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
+
+// Messages that need judgment go to the main model: pain or injury, medical topics, programming
+// and diet planning, "why/should I" questions, and anything long. Everything else (logging sets
+// and food, quick swaps, short check-ins) goes to the light model when routing is on.
+const HEAVY = /\b(pain|hurts?|hurting|injur\w*|sharp|numb\w*|tingl\w*|dizz\w*|faint\w*|chest|swell\w*|swollen|popp?ed|pop|tore|tear|strain\w*|sprain\w*|doctor|physio\w*|surgery|pregnan\w*|medic\w*|blood pressure|heart|diabet\w*|binge\w*|purg\w*|starv\w*|eating disorder|program\w*|routine|split|plan for|plan my|next (?:week|month)|weeks|months|plateau\w*|stall\w*|bulk\w*|cut(?:ting)?|lose weight|gain weight|why|explain|should i)\b/i;
+
+function lastUserText(messages: Anthropic.Beta.BetaMessageParam[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user" || !Array.isArray(m.content)) continue;
+    const texts = m.content.filter((b): b is Anthropic.Beta.BetaTextBlockParam => b.type === "text" && !b.text.startsWith("<app_data>"));
+    if (texts.length) return texts.map((b) => b.text).join(" ");
+  }
+  return "";
+}
+
+// Picks the model for this request. The choice depends only on the person's latest message, so
+// every step of one tool loop uses the same model.
+function pickModel(env: Env, messages: Anthropic.Beta.BetaMessageParam[], asked: unknown): { model: string; route: string } {
+  const main = env.COACH_MODEL || "claude-opus-5-5";
+  const light = env.LIGHT_MODEL || "claude-haiku-5-5";
+  const hasFallbackBlock = messages.some((m) => Array.isArray(m.content) && m.content.some((b) => (b as { type: string }).type === "fallback"));
+  if (asked === "main" || hasFallbackBlock) return { model: main, route: "main" };
+  if (asked === "light") return { model: light, route: "light" };
+  if ((env.ROUTING ?? "off").toLowerCase() !== "on") return { model: main, route: "main" };
+  const text = lastUserText(messages);
+  const heavy = HEAVY.test(text) || text.split(/\s+/).length > 40;
+  return heavy ? { model: main, route: "auto: main" } : { model: light, route: "auto: light" };
+}
+
+function costOf(model: string, u: Anthropic.Beta.BetaUsage): number | null {
+  const p = PRICES[model];
+  if (!p) return null;
+  return ((u.input_tokens ?? 0) * p.in + (u.output_tokens ?? 0) * p.out +
+    (u.cache_read_input_tokens ?? 0) * p.read + (u.cache_creation_input_tokens ?? 0) * p.write) / 1e6;
+}
 const MAX_BODY_BYTES = 2_000_000;
 
 // Kept byte-for-byte identical on every request (with TOOLS) so earlier turns stay valid
@@ -145,14 +192,17 @@ export default {
     if (!(await tokenOk(req, env))) return json({ error: "Wrong access code. Check it in Settings." }, 401);
 
     const path = new URL(req.url).pathname;
-    if (req.method === "GET" && path === "/health") return json({ ok: true, model: MODEL });
+    if (req.method === "GET" && path === "/health") {
+      return json({ ok: true, main: env.COACH_MODEL || "claude-opus-5-5", light: env.LIGHT_MODEL || "claude-haiku-5-5", routing: (env.ROUTING ?? "off").toLowerCase() === "on" });
+    }
     if (req.method !== "POST" || path !== "/coach") return json({ error: "Not found" }, 404);
 
     const raw = await req.text();
     if (raw.length > MAX_BODY_BYTES) return json({ error: "Conversation too long. Start a new chat." }, 413);
     let messages: Anthropic.Beta.BetaMessageParam[];
+    let asked: unknown;
     try {
-      messages = (JSON.parse(raw) as { messages: Anthropic.Beta.BetaMessageParam[] }).messages;
+      ({ messages, model: asked } = JSON.parse(raw) as { messages: Anthropic.Beta.BetaMessageParam[]; model?: unknown });
     } catch {
       return json({ error: "Bad request" }, 400);
     }
@@ -162,6 +212,7 @@ export default {
     }
 
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+    const { model, route } = pickModel(env, messages, asked);
     // Stream the reply as newline-delimited JSON: {"t":"text","d":"..."} pieces as they are
     // written, then {"t":"done","content":[...],"stop_reason":"..."} with the full message.
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -171,10 +222,10 @@ export default {
     const work = (async () => {
       try {
         const stream = client.beta.messages.stream({
-          model: MODEL,
+          model,
           max_tokens: 16000,
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default", // if Claude declines a request, the API retries it on a suitable fallback model
+          // If Claude declines a request, the API retries it on a suitable fallback model.
+          ...(HAS_FALLBACK.has(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
           thinking: { type: "adaptive" },
           output_config: { effort: "medium" },
           cache_control: { type: "ephemeral" },
@@ -186,7 +237,9 @@ export default {
         const msg = await stream.finalMessage();
         // Full content (thinking, tool_use and fallback blocks included): the app stores it
         // unchanged and sends it back on the next request.
-        await send({ t: "done", content: msg.content, stop_reason: msg.stop_reason });
+        const cost = costOf(msg.model, msg.usage);
+        console.log(JSON.stringify({ route, model: msg.model, usage: msg.usage, cost_usd: cost }));
+        await send({ t: "done", content: msg.content, stop_reason: msg.stop_reason, model: msg.model, route, cost });
       } catch (error) {
         await send({ t: "error", error: friendly(error) });
       } finally {
