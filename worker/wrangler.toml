@@ -7,5 +7,13 @@ compatibility_flags = ["nodejs_compat"]
 # The address your app is served from (no trailing slash). Change this to yours.
 ALLOWED_ORIGINS = "https://dougbenville-thing.github.io"
 
+# Which Claude models the coach uses. Change these, push, and the server redeploys.
+COACH_MODEL = "claude-opus-5-5"   # main model: best judgment
+LIGHT_MODEL = "claude-haiku-5-5"  # cheap model for routine messages
+# "on": routine messages (logging sets and food, quick swaps) go to LIGHT_MODEL, and pain,
+# injury, programming and diet-planning questions go to COACH_MODEL. "off": always COACH_MODEL.
+# The app can also force one model for testing (You > Coach server > Model).
+ROUTING = "on"
+
 [observability]
 enabled = true
