@@ -4,10 +4,19 @@ This folder has two parts:
 
 | Folder | What it is | Where it runs |
 |---|---|---|
-| `docs/` | The app (an installable web app, or PWA): workouts, recovery map, progress, coach chat | Free GitHub Pages hosting, then installed on your phone |
+| `docs/` | The app (an installable web app, or PWA): workouts, voice-driven workout mode, food and calorie tracking, progress, coach chat | Free GitHub Pages hosting, then installed on your phone |
 | `worker/` | The coach server: holds your Anthropic API key and passes coach messages to Claude | Free Cloudflare Workers account |
 
-Your workout log is stored **on your phone only**. Use **Settings → Backup** now and then.
+Your workout and food log is stored **on your phone only**. Use **You → Backup** now and then.
+
+## What's in the app
+
+- **Workout mode**: one set at a time, with big − / + buttons for weight and reps and a large **Done** button. A rest timer starts on its own and buzzes, beeps and says "Go" when rest is over. The screen stays on.
+- **Live coach (hands-free)**: put your earbuds in, start your music, then tap **Start workout**. The coach talks over your music: it tells you each exercise, weight and reps, logs what you say ("done", "7 at 80", "actually it was 8"), runs your rest and counts you back in, and answers anything else ("this feels too heavy", "my shoulder's tight"). Other things you can say: "skip rest", "more rest", "how long left", "what's next", "skip", "undo", "finish", "stop listening". **Pocket** turns the screen black so it doesn't register touches in your pocket; hold the screen for a second to unlock. Keep Ironwise open: Android stops the mic when you switch apps or the screen turns off. In a loud gym, turn on **You → Voice → Only answer when I say "coach"**.
+- **Talk instead of typing**: tap the mic and say "8 reps at 80" or "done" to log a set, or say anything else ("this feels too heavy", "my knee hurts") and the coach answers and changes the plan. Voice works in Chrome; allow the microphone the first time.
+- **Coach everywhere**: the orange button in the middle of the bottom bar opens the coach. Replies appear as they are written, and can be read aloud (speaker button). The coach can swap exercises, change weights, log sets, log food and log your body weight.
+- **Food tracking (optional)**: say or type what you ate ("2 eggs, toast and a latte") and the coach logs it with calories and protein. Daily targets are worked out from your details in **You**. Turn it off under **You → Nutrition → Track food and calories** to hide the Food tab.
+- **Progress**: strength, body weight, calories per day and sets per muscle.
 
 You need a computer with [Node.js](https://nodejs.org) (version 20 or newer) for step 3. All other steps can be done on the phone or a computer.
 
@@ -61,7 +70,7 @@ Only requests from your app's address that carry your access code are answered, 
 
 1. On the phone, open `https://dougbenville-thing.github.io/gravl-app/` in **Chrome**.
 2. Tap **Install app** in the app's header, or Chrome's **⋮ menu → Install app**. Ironwise is now in your app drawer, opens full screen, and works offline. Only the coach needs a connection.
-3. In the app, go to **Settings → Coach server**. Enter the server address from step 3 and your access code, then tap **Test connection**. It should say "Connected. Your coach is ready."
+3. In the app, go to **You → Coach server**. Enter the server address from step 3 and your access code, then tap **Test connection**. It should say "Connected. Your coach is ready."
 
 That's it. Steps 5 and 6 are optional.
 
@@ -76,17 +85,22 @@ That's it. Steps 5 and 6 are optional.
 
 ## 6. Updating the app later
 
-- Change files in `docs/` and push them to the repository. In `docs/sw.js`, bump `VERSION` (for example to `ironwise-v2`) so phones pick up the new version. The change appears the next time the app opens online.
+- Change files in `docs/` and push them to the repository. In `docs/sw.js`, bump `VERSION` (for example from `ironwise-v3` to `ironwise-v4`) so phones pick up the new version. The change appears the next time the app opens online.
 - For coach server changes, run `npx wrangler deploy` again in `worker/`.
+
+**Updating from the first version:** the coach server changed too (new tools for food, sets and body weight, and live replies). Run `npx wrangler deploy` in `worker/` once, or the coach can't log food or sets.
 
 ## Troubleshooting
 
 | Message in the app | Fix |
 |---|---|
-| "Wrong access code" | The access code in Settings must exactly match the `APP_TOKEN` secret. |
+| "Wrong access code" | The access code in **You → Coach server** must exactly match the `APP_TOKEN` secret. |
 | "This app address isn't allowed" | `ALLOWED_ORIGINS` in `wrangler.toml` must match the address in Chrome's bar (no trailing slash). Redeploy after changing it. |
 | "The coach server's API key was rejected" | Run `npx wrangler secret put ANTHROPIC_API_KEY` again with a valid key. |
 | "Couldn't reach your coach server" | Check the server address and your phone's connection. |
 | Coach answers stop making sense after a very long chat | Tap **New chat**. The app also starts a fresh chat automatically once a conversation gets very long. |
+
+| The mic button does nothing | Use Chrome, and allow the microphone: tap the lock icon by the address, or Android Settings → Apps → Chrome → Permissions. |
+| The coach says it can't log food or sets | Redeploy the coach server: `npx wrangler deploy` in `worker/`. |
 
 Server logs: Cloudflare dashboard → Workers → ironwise-coach → Logs.

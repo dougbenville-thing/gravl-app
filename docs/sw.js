@@ -1,5 +1,5 @@
 // Ironwise offline support. Bump VERSION whenever you change the app files.
-const VERSION = 'ironwise-v1';
+const VERSION = 'ironwise-v4';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', e => {
